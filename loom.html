@@ -1,0 +1,1864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Williamson Loom</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Over+the+Rainbow&family=JetBrains+Mono:wght@300;400&family=Courier+Prime:wght@400;700&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #0b0b10; --bg-card: #0f0f16; --border: #1c1c2e;
+    --text: #c4c4d8; --text-dim: #6a6a82; --text-bright: #e8e8f4;
+    --panel: rgba(255,255,255,0.035); --panel-strong: rgba(255,255,255,0.06);
+    --serif: 'Cormorant Garamond', Georgia, serif;
+    --hand: 'Over the Rainbow', 'Caveat', cursive;
+    --mono: 'JetBrains Mono', 'SF Mono', monospace;
+  }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--serif); font-size: 18px;
+    min-height: 100vh; margin: 0; padding: 0;
+    display: flex;
+  }
+  #sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0;
+    width: 248px; padding: 20px 14px 24px;
+    background: var(--bg-card); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 16px;
+    z-index: 100; overflow-y: auto;
+    box-shadow: inset -1px 0 0 rgba(255,255,255,0.03);
+  }
+  #sidebar h1 {
+    font: 600 24px/0.94 var(--serif);
+    letter-spacing: 0.01em;
+    color: var(--text-bright);
+    margin-bottom: 2px;
+  }
+  #controls {
+    display: flex; flex-direction: column; gap: 10px;
+    font: 400 11px/1 'Courier Prime', ui-monospace, monospace;
+    color: var(--text-dim); letter-spacing: 0.04em;
+  }
+  #controls .btn-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  #controls label { display: flex; align-items: center; gap: 6px; }
+  #controls input[type=range] { width: 72px; accent-color: rgba(210,180,110,0.6); }
+  #prompt {
+    width: 100%; resize: none; overflow: hidden;
+    background: var(--panel); border: 1px solid rgba(255,255,255,0.14);
+    color: var(--text-bright); font: 400 14px/1.4 var(--serif);
+    padding: 12px 14px; border-radius: 10px;
+    min-height: 104px;
+    font-style: normal;
+  }
+  #prompt::placeholder { color: rgba(230,233,241,0.45); }
+  #prompt:focus {
+    outline: none; border-color: rgba(255,255,255,0.22);
+    background: var(--panel-strong);
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.05);
+  }
+  #notes {
+    width: 100%;
+    font: 400 14px/1.5 var(--serif);
+    color: var(--text-dim);
+  }
+  #notes:empty { display: none; }
+  .credit {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    text-align: center;
+    margin-top: 3rem;
+    letter-spacing: 0.04em;
+  }
+  .credit a {
+    color: var(--text-dim);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  #notes p { margin: 0 0 0.6em; }
+  #notes p:last-child { margin-bottom: 0; }
+  #controls button {
+    width: 100%; min-height: 42px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    color: var(--text-dim); font: 400 11px 'Courier Prime', ui-monospace, monospace;
+    letter-spacing: 0.04em; padding: 8px 10px; cursor: pointer; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: all 0.15s;
+  }
+  #controls button .icon {
+    font-family: system-ui, -apple-system, 'Segoe UI Symbol', sans-serif;
+    font-size: 16px; line-height: 1;
+  }
+  #controls button:hover { border-color: #2e2e48; color: var(--text); background: var(--bg-card); }
+  #controls button.active,
+  #controls button.pressed { background: rgba(94,187,247,0.15); border-color: rgba(94,187,247,0.35); color: #5ebbf7; }
+  #controls button:disabled { opacity: 0.35; cursor: default; }
+  #status {
+    font: 300 10px/1.4 'Courier Prime', ui-monospace, monospace;
+    color: var(--text-dim); letter-spacing: 0.04em;
+    min-height: 28px;
+  }
+  #main-area {
+    margin-left: 248px; flex: 1;
+    height: 100vh; overflow: hidden;
+  }
+
+  #loom-scroll {
+    width: 100%; height: 100%; overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,0.18) transparent;
+    touch-action: none; /* we handle pinch ourselves */
+    cursor: grab;
+  }
+  #loom-scroll.dragging {
+    cursor: grabbing;
+    user-select: none;
+  }
+  #loom {
+    position: relative; z-index: 0;
+    padding: 50vh 50vw 50vh 0;
+    transform-origin: 0 0;
+    min-width: max-content; /* prevent wrapping */
+  }
+
+  /* Shared row styles */
+  .loom-row {
+    white-space: nowrap; font: 300 20px/1.5 'Newsreader', serif;
+    letter-spacing: 0.005em; min-height: 36px;
+    position: relative; z-index: 1; overflow: visible;
+  }
+
+  /* Trunk: single-row grid — leaves overlay on hover */
+  .trunk-row {
+    display: grid;
+    grid-template-rows: auto;
+    grid-auto-columns: max-content;
+    margin: 170px 0;
+    padding-left: 40px;
+  }
+  .trunk-row .tok-col { display: contents; }
+
+  /* Branch: flex with absolute leaves */
+  .loom-row.branch {
+    display: flex; align-items: flex-start;
+    opacity: 0.5; transition: opacity 0.15s;
+    flex-wrap: nowrap; width: max-content;
+    padding-left: 6px;
+  }
+  .loom-row.branch:hover { opacity: 0.85; }
+  .sibling-bar {
+    position: absolute;
+    width: 1.5px;
+    background: rgba(200,180,120,0.15);
+    z-index: 2;
+  }
+  .branch .tok-col { display: inline-block; position: relative; }
+  .branch .leaves { position: absolute; left: 0; top: calc(100% + 2px); }
+
+  .tok {
+    display: inline-block; padding: 3px 1px; cursor: pointer;
+    transition: color 0.12s, border-color 0.12s;
+    border-bottom: 2px solid transparent; position: relative;
+  }
+  .trunk-row .tok { padding-top: 12px; }
+  .tok:hover { color: #f5f0e8 !important; border-bottom-color: rgba(200,180,120,0.4) !important; }
+  .tok.last { border-bottom: 2px solid rgba(200,180,120,0.25); animation: pulse 1.5s ease infinite; }
+  @keyframes pulse {
+    0%, 100% { border-bottom-color: rgba(200,180,120,0.15); }
+    50% { border-bottom-color: rgba(200,180,120,0.4); }
+  }
+  .sp { display: inline-block; width: 7px; }
+  .tok-p {
+    font: 300 8px 'Courier Prime', ui-monospace, monospace;
+    opacity: 0.35;
+  }
+  .trunk-row .tok-p {
+    display: none;
+    position: absolute; left: 0; top: 1px;
+    color: rgba(220,215,205,0.7) !important;
+  }
+  .show-alts .trunk-row .tok-p {
+    display: block; opacity: 0.6;
+  }
+  .trunk-row .tok:hover .tok-p { display: block; }
+  .trunk-row .tok .leaves {
+    position: absolute; left: -12px; z-index: 10;
+    width: max-content; padding: 4px 12px;
+    /* opacity: 0; pointer-events: none; transition: opacity 0.15s; */
+  }
+  .trunk-row .tok .leaves-above { bottom: calc(100% + 2px); }
+  .trunk-row .tok .leaves-below { top: calc(100% + 2px); }
+  /* .trunk-row .tok:hover .leaves { opacity: 1; pointer-events: auto; } */
+  /* Show-alts mode: 3-row grid, leaves in flow */
+  .show-alts .trunk-row {
+    grid-template-rows: minmax(300px, auto) auto minmax(300px, auto);
+    row-gap: 3px;
+    margin: 10px 0;
+  }
+  .show-alts .trunk-row .tok-p { display: block; }
+  .tok.prompt { font-family: var(--hand); font-style: normal; font-size: 18px; line-height: 1.2; vertical-align: baseline; padding-right: 0.32em; }
+  .tok.generated { font-family: 'Courier Prime', 'Courier New', monospace; font-size: 20px; vertical-align: baseline; }
+
+  /* Leaves */
+  .leaves {
+    display: flex; flex-direction: column; gap: 0;
+    z-index: 5;
+  }
+  .leaf {
+    font: italic 400 15px/1.28 var(--serif);
+    cursor: pointer; padding: 1px 2px;
+    transition: color 0.15s; white-space: nowrap;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .leaf:hover { color: rgba(200,192,178,0.55) !important; }
+  .leaf-p {
+    font: 300 9px 'Courier Prime', ui-monospace, monospace;
+    opacity: 0.35;
+  }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h1>Williamson Loom</h1>
+  <div id="controls">
+    <textarea id="prompt" placeholder="prompt..." rows="3">As a large language model, I</textarea>
+    <div class="btn-row">
+      <button id="go-btn" disabled aria-label="Restart" title="Restart"><span class="icon" aria-hidden="true">↻</span></button>
+      <button id="erase-btn" disabled aria-label="Backspace" title="Backspace"><span class="icon" aria-hidden="true">⌫</span></button>
+      <button id="auto-btn" disabled aria-label="Toggle auto" title="Toggle auto"><span class="icon" aria-hidden="true">▶</span></button>
+      <button id="share-btn" disabled aria-label="Copy link" title="Copy link"><span class="icon" aria-hidden="true">⎘</span></button>
+    </div>
+    <div class="btn-row">
+      <button id="step-btn" disabled aria-label="Right" title="Right"><span class="icon" aria-hidden="true">→</span></button>
+      <button id="up-btn" disabled aria-label="Up" title="Up"><span class="icon" aria-hidden="true">↑</span></button>
+      <button id="down-btn" disabled aria-label="Down" title="Down"><span class="icon" aria-hidden="true">↓</span></button>
+      <button id="back-btn" disabled aria-label="Left" title="Left"><span class="icon" aria-hidden="true">←</span></button>
+    </div>
+    <span id="status">loading model...</span>
+  </div>
+  <div id="notes">
+    <p>Move with WASD and arrow keys; trim with Backspace; pause/play with the space bar; and run until a low-probability token using Enter.</p>
+    <p>This is a 17-million parameter transformer (about half the size of an iPhone's autocomplete) trained from scratch on basically all and only Timothy Williamson's work.</p>
+    <p>The custom vocabulary comprises 8,192 tokens. Inference is all implemented with JavaScript in your browser.</p>
+  </div>
+  <div class="credit">Built primarily by <a href="https://claude.ai">Claude</a> (Anthropic), designed primarily by Oak · March 2026</div>
+</div>
+
+<div id="main-area">
+  <div id="loom-scroll"><div id="loom"></div></div>
+</div>
+
+<script>
+// =============================================================
+// CONFIG
+// =============================================================
+const WEIGHTS_URL = './weights.bin';
+const MANIFEST_URL = './manifest.json';
+const VOCAB_URL = './vocab.json';
+
+// =============================================================
+// GLOBALS
+// =============================================================
+let W = {};
+let CFG = {};
+let vocab = null;
+let maxPieceLen = 0;
+let decodeCache = null;
+const AUTO_STEP_DELAY_BASE = 125;
+const AUTO_SENTENCE_PAUSE_MS = 250;
+const DEFAULT_NOTES = document.getElementById('notes').innerHTML;
+
+// =============================================================
+// FLOAT16 DECODE
+// =============================================================
+function f16ToF32(u16) {
+  const sign = (u16 >> 15) & 1;
+  const exp = (u16 >> 10) & 0x1f;
+  const frac = u16 & 0x3ff;
+  if (exp === 0) return (sign ? -1 : 1) * 5.960464477539063e-8 * frac;
+  if (exp === 31) return frac ? NaN : (sign ? -Infinity : Infinity);
+  return (sign ? -1 : 1) * Math.pow(2, exp - 15) * (1 + frac / 1024);
+}
+
+function decodeF16Buffer(buf) {
+  const u16 = new Uint16Array(buf);
+  const f32 = new Float32Array(u16.length);
+  for (let i = 0; i < u16.length; i++) f32[i] = f16ToF32(u16[i]);
+  return f32;
+}
+
+// =============================================================
+// TENSOR OPS
+// =============================================================
+function layernorm(out, x, w, b, T, D) {
+  const eps = 1e-5;
+  for (let t = 0; t < T; t++) {
+    const off = t * D;
+    let mean = 0;
+    for (let d = 0; d < D; d++) mean += x[off + d];
+    mean /= D;
+    let variance = 0;
+    for (let d = 0; d < D; d++) { const v = x[off + d] - mean; variance += v * v; }
+    variance /= D;
+    const invStd = 1 / Math.sqrt(variance + eps);
+    for (let d = 0; d < D; d++) out[off + d] = (x[off + d] - mean) * invStd * w[d] + b[d];
+  }
+}
+
+function linear(y, x, w, b, T, inF, outF) {
+  for (let t = 0; t < T; t++) {
+    const xOff = t * inF, yOff = t * outF;
+    for (let o = 0; o < outF; o++) {
+      let sum = b ? b[o] : 0;
+      const wOff = o * inF;
+      for (let i = 0; i < inF; i++) sum += x[xOff + i] * w[wOff + i];
+      y[yOff + o] = sum;
+    }
+  }
+}
+
+function gelu(x, n) {
+  const c = 0.7978845608;
+  for (let i = 0; i < n; i++) {
+    const v = x[i];
+    x[i] = 0.5 * v * (1 + Math.tanh(c * (v + 0.044715 * v * v * v)));
+  }
+}
+
+function softmax(arr, start, len) {
+  let max = -Infinity;
+  for (let i = 0; i < len; i++) if (arr[start + i] > max) max = arr[start + i];
+  let sum = 0;
+  for (let i = 0; i < len; i++) { arr[start + i] = Math.exp(arr[start + i] - max); sum += arr[start + i]; }
+  for (let i = 0; i < len; i++) arr[start + i] /= sum;
+}
+
+// =============================================================
+// TRANSFORMER FORWARD PASS
+// =============================================================
+function allocLayerCache(capacity, D) {
+  return {
+    k: new Float32Array(capacity * D),
+    v: new Float32Array(capacity * D),
+  };
+}
+
+function createDecodeCache(capacity = 64) {
+  const D = CFG.d_model;
+  const cap = Math.max(4, capacity | 0);
+  return {
+    ids: [],
+    length: 0,
+    capacity: cap,
+    layers: Array.from({ length: CFG.n_layers }, () => allocLayerCache(cap, D)),
+    scratch: {
+      x: new Float32Array(D),
+      normed: new Float32Array(D),
+      qkv: new Float32Array(3 * D),
+      attnOut: new Float32Array(D),
+      proj: new Float32Array(D),
+      mlpHidden: new Float32Array(4 * D),
+      mlpOut: new Float32Array(D),
+      scores: new Float32Array(cap),
+    },
+    lastLogits: null,
+  };
+}
+
+function ensureDecodeCapacity(cache, minCapacity) {
+  if (cache.capacity >= minCapacity) return;
+  const D = CFG.d_model;
+  let nextCap = cache.capacity;
+  while (nextCap < minCapacity) nextCap *= 2;
+  cache.layers = cache.layers.map(layer => {
+    const next = allocLayerCache(nextCap, D);
+    next.k.set(layer.k);
+    next.v.set(layer.v);
+    return next;
+  });
+  const nextScores = new Float32Array(nextCap);
+  nextScores.set(cache.scratch.scores);
+  cache.scratch.scores = nextScores;
+  cache.capacity = nextCap;
+}
+
+function appendTokenCached(cache, id) {
+  const D = CFG.d_model, H = CFG.n_heads, HD = D / H, NL = CFG.n_layers, V = CFG.vocab_size;
+  ensureDecodeCapacity(cache, cache.length + 1);
+
+  const t = cache.length;
+  const tokEmb = W['tok_emb.weight'], posEmb = W['pos_emb.weight'];
+  const { x, normed, qkv, attnOut, proj, mlpHidden, mlpOut, scores } = cache.scratch;
+
+  const tokOff = id * D;
+  const posOff = t * D;
+  for (let d = 0; d < D; d++) x[d] = tokEmb[tokOff + d] + posEmb[posOff + d];
+
+  for (let l = 0; l < NL; l++) {
+    const pfx = `blocks.${l}.`;
+    layernorm(normed, x, W[pfx+'ln1.weight'], W[pfx+'ln1.bias'], 1, D);
+    linear(qkv, normed, W[pfx+'attn.qkv.weight'], W[pfx+'attn.qkv.bias'], 1, D, 3 * D);
+    attnOut.fill(0);
+
+    const layer = cache.layers[l];
+    const cacheOff = t * D;
+    for (let d = 0; d < D; d++) {
+      layer.k[cacheOff + d] = qkv[D + d];
+      layer.v[cacheOff + d] = qkv[2 * D + d];
+    }
+
+    const scale = 1 / Math.sqrt(HD);
+    for (let h = 0; h < H; h++) {
+      const qBase = h * HD;
+      const headOff = h * HD;
+      for (let s = 0; s <= t; s++) {
+        const kvOff = s * D + headOff;
+        let dot = 0;
+        for (let d = 0; d < HD; d++) dot += qkv[qBase + d] * layer.k[kvOff + d];
+        scores[s] = dot * scale;
+      }
+      softmax(scores, 0, t + 1);
+      for (let d = 0; d < HD; d++) {
+        let sum = 0;
+        for (let s = 0; s <= t; s++) sum += scores[s] * layer.v[s * D + headOff + d];
+        attnOut[headOff + d] = sum;
+      }
+    }
+
+    linear(proj, attnOut, W[pfx+'attn.proj.weight'], W[pfx+'attn.proj.bias'], 1, D, D);
+    for (let i = 0; i < D; i++) x[i] += proj[i];
+
+    layernorm(normed, x, W[pfx+'ln2.weight'], W[pfx+'ln2.bias'], 1, D);
+    linear(mlpHidden, normed, W[pfx+'mlp.0.weight'], W[pfx+'mlp.0.bias'], 1, D, 4 * D);
+    gelu(mlpHidden, 4 * D);
+    linear(mlpOut, mlpHidden, W[pfx+'mlp.2.weight'], W[pfx+'mlp.2.bias'], 1, 4 * D, D);
+    for (let i = 0; i < D; i++) x[i] += mlpOut[i];
+  }
+
+  layernorm(normed, x, W['ln_f.weight'], W['ln_f.bias'], 1, D);
+  const logits = new Float32Array(V);
+  for (let v = 0; v < V; v++) {
+    let sum = 0;
+    const wOff = v * D;
+    for (let d = 0; d < D; d++) sum += normed[d] * tokEmb[wOff + d];
+    logits[v] = sum;
+  }
+
+  cache.ids.push(id);
+  cache.length++;
+  cache.lastLogits = logits;
+  return logits;
+}
+
+function buildDecodeCache(ids) {
+  const cache = createDecodeCache(Math.max(64, ids.length + 4));
+  for (const id of ids) appendTokenCached(cache, id);
+  return cache;
+}
+
+function cacheMatchesIds(cache, ids) {
+  if (!cache || cache.length !== ids.length) return false;
+  for (let i = 0; i < ids.length; i++) if (cache.ids[i] !== ids[i]) return false;
+  return true;
+}
+
+function ensureDecodeCacheForIds(ids) {
+  if (!cacheMatchesIds(decodeCache, ids)) decodeCache = buildDecodeCache(ids);
+  return decodeCache;
+}
+
+function invalidateDecodeCache() {
+  decodeCache = null;
+}
+
+function probabilityOfId(logits, id) {
+  let max = -Infinity;
+  for (let i = 0; i < logits.length; i++) if (logits[i] > max) max = logits[i];
+  let sumExp = 0;
+  for (let i = 0; i < logits.length; i++) sumExp += Math.exp(logits[i] - max);
+  return Math.exp(logits[id] - max) / sumExp;
+}
+
+function forward(ids) {
+  return buildDecodeCache(ids).lastLogits;
+}
+
+// Return probability of each token in sequence (for prompt perplexity)
+function promptProbs(ids) {
+  if (ids.length <= 1) return [1.0];
+  const probs = [1.0];
+  const cache = createDecodeCache(Math.max(64, ids.length + 4));
+  appendTokenCached(cache, ids[0]);
+  for (let i = 1; i < ids.length; i++) {
+    probs.push(probabilityOfId(cache.lastLogits, ids[i]));
+    appendTokenCached(cache, ids[i]);
+  }
+  return probs;
+}
+
+// =============================================================
+// TOKENISER
+// =============================================================
+function encode(text) {
+  const p2id = vocab.piece_to_id;
+  text = '\u2581' + text.replace(/ /g, '\u2581');
+  const n = text.length;
+  const best = new Array(n + 1).fill(null);
+  best[0] = { score: 0, len: 0 };
+  for (let i = 1; i <= n; i++) {
+    for (let l = 1; l <= Math.min(i, maxPieceLen); l++) {
+      const piece = text.slice(i - l, i);
+      const entry = p2id[piece];
+      if (entry && best[i - l] !== null) {
+        const s = best[i - l].score + entry.score;
+        if (best[i] === null || s > best[i].score) best[i] = { score: s, len: l };
+      }
+    }
+    if (best[i] === null && best[i - 1] !== null)
+      best[i] = { score: best[i - 1].score - 100, len: 1 };
+  }
+  const ids = [];
+  let pos = n;
+  while (pos > 0) {
+    const len = best[pos].len;
+    const piece = text.slice(pos - len, pos);
+    const entry = p2id[piece];
+    ids.unshift(entry ? entry.id : 1);
+    pos -= len;
+  }
+  return ids;
+}
+
+function pieceDisplay(id) {
+  return (vocab.id_to_piece[id] || '').replace(/\u2581/g, ' ');
+}
+
+// =============================================================
+// SAMPLING
+// =============================================================
+function shortlistFromLogits(logits, forcedId = null) {
+  const V = logits.length;
+  const K = 16;
+  let max = -Infinity;
+  for (let i = 0; i < V; i++) if (logits[i] > max) max = logits[i];
+  const exps = new Float32Array(V);
+  let sum = 0;
+  for (let i = 0; i < V; i++) { exps[i] = Math.exp(logits[i] - max); sum += exps[i]; }
+  const candidates = [];
+  for (let i = 0; i < V; i++) candidates.push({ id: i, prob: exps[i] / sum });
+  candidates.sort((a, b) => b.prob - a.prob);
+  const topKRaw = candidates.slice(0, K);
+  const filtered = topKRaw.filter(c => c.prob >= 0.005);
+  const topK = filtered.length > 0 ? filtered : topKRaw.slice(0, 1);
+  const kSum = topK.reduce((a, b) => a + b.prob, 0);
+  const shortlist = topK.map(c => ({
+    id: c.id,
+    prob: c.prob,
+    sampleProb: kSum > 0 ? c.prob / kSum : 0
+  }));
+  if (forcedId != null && !shortlist.some(c => c.id === forcedId)) {
+    const forced = candidates.find(c => c.id === forcedId);
+    if (forced) shortlist.push({ id: forced.id, prob: forced.prob, sampleProb: 0 });
+    shortlist.sort((a, b) => b.prob - a.prob);
+  }
+  return shortlist;
+}
+
+function sampleTopK(logits) {
+  const shortlist = shortlistFromLogits(logits);
+  const r = Math.random();
+  let cum = 0, chosen = shortlist[0];
+  for (const c of shortlist) {
+    cum += c.sampleProb;
+    if (r <= cum) { chosen = c; break; }
+  }
+  return { chosen, candidates: shortlist };
+}
+
+
+// =============================================================
+// TREE DATA MODEL
+// =============================================================
+let treeRoot = null;
+let activeNode = null;
+
+function makeNode(id, prob, alts, parent, isPrompt = false, sampleProb = null) {
+  return { id, prob, sampleProb, alts, branches: [], parent, isPrompt };
+}
+
+function pathToRoot(node) {
+  const path = [];
+  while (node) { path.unshift(node); node = node.parent; }
+  return path;
+}
+
+function deepestLeaf(node) {
+  let next;
+  while ((next = linearChild(node))) node = next;
+  return node;
+}
+
+function getSiblings(parent, child) {
+  return parent.branches.filter(b => b !== child);
+}
+
+// =============================================================
+// TREE TRAVERSAL — clean rewrite
+// =============================================================
+
+// Has this node got any continuation at all?
+function hasChildren(node) {
+  return node.branches.length > 0;
+}
+
+
+// Follow the highest-prob child at each step (the "linear" continuation).
+function linearChild(node) {
+  if (node.branches.length === 0) return null;
+  return node.branches.reduce((best, b) => b.prob > best.prob ? b : best, node.branches[0]);
+}
+
+// Collect all branch segments via a clean DFS from the tree root.
+// The trunk (path to activeNode) is rendered separately as a flat line;
+// everything else is collected here in pure DFS order (highest-prob first).
+//
+// Each segment = a linear chain of nodes following the highest-prob child.
+// When a node has multiple children, the highest-prob one continues the
+// current segment; the rest start new segments (collected recursively).
+//
+// Segments forking from trunk nodes are tagged _above (if their first node
+// has higher prob than the trunk continuation) or below (otherwise).
+function getBranchSegments(trunk) {
+  const trunkSet = new Set(trunk);
+  const trunkNext = new Map();
+  for (let i = 0; i < trunk.length - 1; i++) trunkNext.set(trunk[i], trunk[i + 1]);
+
+  const aboveSegs = [];
+  const belowSegs = [];
+
+  // Build one visible row by following the highest-probability child all the
+  // way to a leaf. Only once that row is complete do we recurse into siblings,
+  // deepest first, which matches the desired DFS backtracking order.
+  function collectSegment(startNode, forkParent, targetList) {
+    const seg = { nodes: [], forkParent, _above: targetList === aboveSegs };
+    targetList.push(seg);
+
+    const deferredForks = [];
+    let node = startNode;
+
+    while (node) {
+      seg.nodes.push(node);
+
+      const kids = node.branches.slice().sort((a, b) => b.prob - a.prob);
+      const lin = kids.length > 0 ? kids[0] : null;
+      const sideKids = kids.slice(1);
+
+      if (sideKids.length > 0) {
+        deferredForks.push({ parent: node, kids: sideKids });
+      }
+
+      node = lin;
+    }
+
+    // Backtrack from right to left. At each node, take the highest-probability
+    // remaining sibling first, then continue DFS within that sibling subtree.
+    for (let i = deferredForks.length - 1; i >= 0; i--) {
+      const { parent, kids } = deferredForks[i];
+      for (const child of kids) {
+        collectSegment(child, parent, targetList);
+      }
+    }
+  }
+
+  // Above the trunk: only true overbids of the trunk continuation, and only on
+  // nodes strictly before the active node.
+  for (let i = 0; i < trunk.length - 1; i++) {
+    const tNode = trunk[i];
+    const nextTrunk = trunkNext.get(tNode);
+    const trunkChildProb = nextTrunk.prob;
+    const nonTrunkKids = tNode.branches
+      .filter(c => !trunkSet.has(c) && c.prob > trunkChildProb)
+      .sort((a, b) => b.prob - a.prob);
+    for (const child of nonTrunkKids) {
+      collectSegment(child, tNode, aboveSegs);
+    }
+  }
+
+  // Below the trunk: walk from the active node back to the root. The active
+  // node contributes all its children below the trunk; earlier trunk nodes only
+  // contribute lower-probability alternatives to the trunk continuation.
+  for (let i = trunk.length - 1; i >= 0; i--) {
+    const tNode = trunk[i];
+    const nextTrunk = trunkNext.get(tNode) || null;
+    const nonTrunkKids = tNode.branches
+      .filter(c => !trunkSet.has(c) && (!nextTrunk || c.prob <= nextTrunk.prob))
+      .sort((a, b) => b.prob - a.prob);
+    for (const child of nonTrunkKids) {
+      collectSegment(child, tNode, belowSegs);
+    }
+  }
+
+  return { aboveSegs, belowSegs };
+}
+
+// =============================================================
+// UI
+// =============================================================
+const loomEl = document.getElementById('loom');
+const statusEl = document.getElementById('status');
+const promptEl = document.getElementById('prompt');
+const notesEl = document.getElementById('notes');
+const goBtn = document.getElementById('go-btn');
+const stepBtn = document.getElementById('step-btn');
+const shareBtn = document.getElementById('share-btn');
+
+const backBtn = document.getElementById('back-btn');
+loomEl.classList.add('show-alts');
+
+function autoResizeTextarea(el) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
+
+function setNotesDisplay(html) {
+  notesEl.innerHTML = html || '';
+}
+
+autoResizeTextarea(promptEl);
+promptEl.addEventListener('input', () => autoResizeTextarea(promptEl));
+setNotesDisplay(DEFAULT_NOTES);
+
+// =============================================================
+// TREE SERIALIZATION — compact DFS encoding for permalinks
+// =============================================================
+// Grammar:  chain := id ('.' id)* [ '(' chain (',' chain)+ ')' ]
+// Active-path branch is always listed first at each fork.
+
+function getLastPromptNode() {
+  let node = treeRoot;
+  while (node && node.isPrompt) {
+    const next = node.branches.find(b => b.isPrompt);
+    if (next) node = next; else break;
+  }
+  return node;
+}
+
+function serializeGeneratedTree() {
+  const lastPrompt = getLastPromptNode();
+  if (!lastPrompt || lastPrompt.branches.length === 0) return '';
+  const activeSet = new Set(pathToRoot(activeNode));
+
+  function ser(node) {
+    const chain = [node];
+    let cur = node;
+    while (cur.branches.length === 1) { cur = cur.branches[0]; chain.push(cur); }
+    let s = chain.map(n => n.id.toString(36)).join('.');
+    if (cur.branches.length > 1) {
+      const sorted = cur.branches.slice().sort((a, b) => {
+        const d = (activeSet.has(a) ? 0 : 1) - (activeSet.has(b) ? 0 : 1);
+        return d !== 0 ? d : b.prob - a.prob;
+      });
+      s += '(' + sorted.map(b => ser(b)).join(',') + ')';
+    }
+    return s;
+  }
+
+  if (lastPrompt.branches.length === 1) return ser(lastPrompt.branches[0]);
+  const sorted = lastPrompt.branches.slice().sort((a, b) => {
+    const d = (activeSet.has(a) ? 0 : 1) - (activeSet.has(b) ? 0 : 1);
+    return d !== 0 ? d : b.prob - a.prob;
+  });
+  return '(' + sorted.map(b => ser(b)).join(',') + ')';
+}
+
+function getActiveGeneratedDepth() {
+  if (!activeNode) return 0;
+  let depth = 0;
+  for (const n of pathToRoot(activeNode)) { if (!n.isPrompt) depth++; }
+  return depth;
+}
+
+function parseTreeStr(s) {
+  let pos = 0;
+  function parseChain() {
+    const nodes = [];
+    nodes.push(parseId());
+    while (pos < s.length && s[pos] === '.') { pos++; nodes.push(parseId()); }
+    let children = [];
+    if (pos < s.length && s[pos] === '(') {
+      pos++;
+      children.push(parseChain());
+      while (pos < s.length && s[pos] === ',') { pos++; children.push(parseChain()); }
+      if (pos < s.length && s[pos] === ')') pos++;
+    }
+    for (let i = 0; i < nodes.length - 1; i++) nodes[i].children = [nodes[i + 1]];
+    nodes[nodes.length - 1].children = children;
+    return nodes[0];
+  }
+  function parseId() {
+    let idStr = '';
+    while (pos < s.length && '.,()'.indexOf(s[pos]) === -1) idStr += s[pos++];
+    return { id: parseInt(idStr, 36), children: [] };
+  }
+  if (!s) return null;
+  if (s[0] === '(') {
+    // Multiple roots — parse as children of a virtual root
+    pos++;
+    const roots = [parseChain()];
+    while (pos < s.length && s[pos] === ',') { pos++; roots.push(parseChain()); }
+    if (pos < s.length && s[pos] === ')') pos++;
+    return { id: -1, children: roots, isVirtualRoot: true };
+  }
+  return parseChain();
+}
+
+function restoreFullTree(parsed, targetDepth) {
+  if (!parsed || !activeNode) return;
+  const lastPrompt = getLastPromptNode();
+  if (!lastPrompt) return;
+  statusEl.textContent = 'restoring tree...';
+
+  const roots = parsed.isVirtualRoot ? parsed.children : [parsed];
+
+  function restoreDFS(pNode, parentNode, isFirstChild) {
+    const pathIds = pathToRoot(parentNode).map(n => n.id);
+    const cache = isFirstChild
+      ? ensureDecodeCacheForIds(pathIds)
+      : (decodeCache = buildDecodeCache(pathIds));
+    const candidates = shortlistFromLogits(cache.lastLogits, pNode.id);
+    const chosen = candidates.find(c => c.id === pNode.id);
+    if (!chosen) return null;
+
+    let treeNode = parentNode.branches.find(k => k.id === chosen.id);
+    if (treeNode) {
+      treeNode.alts = candidates;
+      treeNode.sampleProb = chosen.sampleProb ?? treeNode.sampleProb ?? null;
+    } else {
+      treeNode = makeNode(chosen.id, chosen.prob, candidates, parentNode, false, chosen.sampleProb ?? null);
+      parentNode.branches.push(treeNode);
+    }
+
+    if (pNode.children.length > 0) {
+      appendTokenCached(cache, chosen.id);
+      for (let i = 0; i < pNode.children.length; i++) {
+        restoreDFS(pNode.children[i], treeNode, i === 0);
+      }
+    }
+    return treeNode;
+  }
+
+  for (let i = 0; i < roots.length; i++) {
+    restoreDFS(roots[i], lastPrompt, i === 0);
+  }
+
+  // Navigate to active position: follow branches[0] for targetDepth steps
+  let node = lastPrompt;
+  for (let i = 0; i < targetDepth; i++) {
+    if (node.branches.length === 0) break;
+    node = node.branches[0];
+  }
+  activeNode = node;
+  invalidateDecodeCache();
+  renderTree();
+  stepBtn.disabled = false;
+  updateBackBtn();
+  statusEl.textContent = `${pathToRoot(activeNode).length} tokens`;
+}
+
+// Legacy helpers for backward-compat with old ?path= URLs
+function decodePathIds(raw) {
+  if (!raw) return [];
+  return raw.split('.').map(part => parseInt(part, 36)).filter(n => Number.isFinite(n) && n >= 0);
+}
+
+function parseStateFromUrl() {
+  const raw = window.location.hash.replace(/^#/, '');
+  const params = new URLSearchParams(raw);
+  return {
+    prompt: params.get('prompt'),
+    path: decodePathIds(params.get('path') || ''),
+    tree: params.get('tree') || '',
+    at: params.has('at') ? parseInt(params.get('at'), 10) : null,
+  };
+}
+
+function buildStateUrl() {
+  const url = new URL(window.location.href);
+  const params = new URLSearchParams();
+  const promptText = promptEl.value || '';
+  if (promptText) params.set('prompt', promptText);
+  const treeSer = serializeGeneratedTree();
+  if (treeSer) {
+    params.set('tree', treeSer);
+    params.set('at', getActiveGeneratedDepth());
+  }
+  url.hash = params.toString();
+  return url.toString();
+}
+
+function syncUrlState() {
+  shareBtn.disabled = false;
+}
+
+async function copyShareLink() {
+  const url = buildStateUrl();
+  try {
+    await navigator.clipboard.writeText(url);
+    if (shareFlashTimer) clearTimeout(shareFlashTimer);
+    shareBtn.classList.add('pressed');
+    setShareButtonIcon(true);
+    shareFlashTimer = setTimeout(() => {
+      shareBtn.classList.remove('pressed');
+      setShareButtonIcon(false);
+    }, 1000);
+    statusEl.textContent = 'link copied';
+  } catch (err) {
+    window.prompt('Copy this link', url);
+  }
+}
+
+function probColor(p) {
+  // grey (expected) → blue → teal → mint → green (surprising)
+  // Most tokens cluster around .15–.35, so gradient is densest there
+  const stops = [
+    // [prob,  r,   g,   b,   a  ]
+    [0.00,  100, 220, 130, 1.0 ],  // bright green — very rare
+    [0.08,  110, 210, 160, 0.92],  // mint
+    [0.18,  100, 190, 180, 0.82],  // teal-mint
+    [0.30,   85, 165, 190, 0.72],  // teal
+    [0.50,   90, 140, 195, 0.60],  // blue
+    [0.75,  165, 170, 182, 0.58],  // blue-grey
+    [1.00,  220, 215, 205, 0.70],  // draft grey — expected
+  ];
+  const pc = Math.max(0, Math.min(1, p));
+  let i = 0;
+  while (i < stops.length - 2 && pc > stops[i + 1][0]) i++;
+  const [p0, r0, g0, b0, a0] = stops[i];
+  const [p1, r1, g1, b1, a1] = stops[i + 1];
+  const t = (pc - p0) / (p1 - p0);
+  const r = r0 + t * (r1 - r0) | 0;
+  const g = g0 + t * (g1 - g0) | 0;
+  const b = b0 + t * (b1 - b0) | 0;
+  const a = a0 + t * (a1 - a0);
+  return `rgba(${r},${g},${b},${a.toFixed(2)})`;
+}
+
+function createLeaf(id, prob, hasBranch, onClick) {
+  const el = document.createElement('span');
+  el.className = 'leaf' + (hasBranch ? ' has-branch' : '');
+  const display = pieceDisplay(id).replace(/^ /, '') || vocab.id_to_piece[id];
+  const color = probColor(prob);
+  el.innerHTML = `<span style="color:rgba(200,192,178,0.3)">${display}</span><span class="leaf-p" style="color:${color}">.${String(Math.round(prob*100)).padStart(2,'0')}</span>`;
+  el.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+  return el;
+}
+
+function makeLeafEl(alt, node, siblings) {
+  const sib = siblings.find(s => s.id === alt.id);
+  const hasBranch = !!(sib && hasChildren(sib));
+  return createLeaf(alt.id, alt.prob, hasBranch, () => {
+    if (sib) {
+      activateExistingNode(sib);
+    } else {
+      branchAt(node.parent, alt, node.alts);
+    }
+  });
+}
+
+function addLeaves(col, node, isTrunk, gridCol) {
+  if (!node.parent || !node.alts || node.alts.length <= 1) return;
+
+  const siblings = getSiblings(node.parent, node);
+  const sibIds = new Set(siblings.map(s => s.id));
+  sibIds.add(node.id);
+
+  // Merge: siblings that aren't in alts get shown; alts that aren't siblings also shown
+  const altMap = new Map(node.alts.map(a => [a.id, a]));
+  const allCandidates = [];
+  // Add all alts except chosen
+  for (const a of node.alts) {
+    if (a.id !== node.id) allCandidates.push(a);
+  }
+  // Add siblings not in alts
+  for (const s of siblings) {
+    if (!altMap.has(s.id)) allCandidates.push({ id: s.id, prob: s.prob });
+  }
+  allCandidates.sort((a, b) => b.prob - a.prob);
+
+  if (isTrunk) {
+    const above = allCandidates.filter(a => a.prob > node.prob);
+    const below = allCandidates.filter(a => a.prob <= node.prob);
+    const showAlts = loomEl.classList.contains('show-alts');
+
+    if (above.length > 0) {
+      const div = document.createElement('div');
+      div.className = 'leaves leaves-above';
+      if (showAlts) { div.style.gridRow = '1'; div.style.gridColumn = String(gridCol); div.style.alignSelf = 'end'; }
+      for (const a of above) div.appendChild(makeLeafEl(a, node, siblings));
+      col.appendChild(div);
+    }
+    if (below.length > 0) {
+      const div = document.createElement('div');
+      div.className = 'leaves leaves-below';
+      if (showAlts) { div.style.gridRow = '3'; div.style.gridColumn = String(gridCol); div.style.alignSelf = 'start'; }
+      for (const a of below) div.appendChild(makeLeafEl(a, node, siblings));
+      col.appendChild(div);
+    }
+  } else {
+    const all = allCandidates.slice(0, 4);
+    if (all.length > 0) {
+      const div = document.createElement('div');
+      div.className = 'leaves leaves-below';
+      for (const a of all) div.appendChild(makeLeafEl(a, node, siblings));
+      col.appendChild(div);
+    }
+  }
+}
+
+function renderRow(nodes, nodeToEl, isTrunk) {
+  const rowDiv = document.createElement('div');
+  rowDiv.className = 'loom-row' + (isTrunk ? ' trunk-row' : ' branch');
+
+  let gridCol = 1;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const piece = vocab.id_to_piece[node.id];
+
+    if (i > 0 && piece && piece.startsWith('\u2581')) {
+      const sp = document.createElement('span');
+      sp.className = 'sp';
+      if (isTrunk) {
+        sp.style.gridColumn = String(gridCol++);
+        if (loomEl.classList.contains('show-alts')) sp.style.gridRow = '2';
+      }
+      rowDiv.appendChild(sp);
+    }
+
+    const col = document.createElement('span');
+    col.className = 'tok-col';
+
+    const thisCol = isTrunk ? gridCol++ : 0;
+
+    const isActiveLeaf = node === activeNode;
+    const el = document.createElement('span');
+    const fontClass = node.isPrompt ? ' prompt' : ' generated';
+    el.className = 'tok' + fontClass + (isActiveLeaf ? ' last' : '');
+    el.style.color = node.isPrompt ? 'rgba(210,180,110,0.7)' : isActiveLeaf ? 'rgba(220,215,205,0.7)' : probColor(node.prob);
+    const text = pieceDisplay(node.id).replace(/^ /, '');
+    el.textContent = text;
+    if (isTrunk && !node.isPrompt) {
+      const p = document.createElement('span');
+      p.className = 'tok-p';
+      const pct = Math.round(node.prob * 100);
+      p.textContent = pct >= 100 ? '1' : `.${String(pct).padStart(2, '0')}`;
+      el.appendChild(p);
+    }
+
+    if (isTrunk) {
+      el.style.gridColumn = String(thisCol);
+      if (loomEl.classList.contains('show-alts')) el.style.gridRow = '2';
+    }
+
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (node !== activeNode) {
+        activateExistingNode(node, `switched \u00b7 ${pathToRoot(node).length} tokens`);
+      }
+    });
+
+    col.appendChild(el);
+    nodeToEl.set(node, el);
+    if (isTrunk) {
+      const showAlts = loomEl.classList.contains('show-alts');
+      addLeaves(showAlts ? col : el, node, true, thisCol);
+    }
+    rowDiv.appendChild(col);
+  }
+
+  return rowDiv;
+}
+
+// DFS line-based layout: assign each segment an integer line number.
+// Walk back from the trunk leaf; forks nearest the leaf get lowest lines
+// (closest to trunk). Within each fork, highest-prob siblings first.
+// Each segment's linear continuation stays on the same row (it's part of the
+// segment). Fork branches get the next available line, depth-first.
+// No separate layout needed — segments are already in DFS order from getBranchSegments.
+
+function posInLoom(el) {
+  let x = 0, y = 0;
+  while (el && el !== loomEl) {
+    x += el.offsetLeft;
+    y += el.offsetTop;
+    el = el.offsetParent;
+  }
+  return { x, y };
+}
+
+function captureViewportAnchor(sc) {
+  if (!sc) return null;
+  const scRect = sc.getBoundingClientRect();
+  const trunkRow = loomEl.querySelector('.trunk-row');
+  const promptEl = trunkRow ? trunkRow.querySelector('.tok.prompt') : null;
+  const promptRect = promptEl ? promptEl.getBoundingClientRect() : null;
+  const trunkRect = trunkRow ? trunkRow.getBoundingClientRect() : null;
+  return {
+    promptViewportLeft: promptRect ? (promptRect.left - scRect.left) : null,
+    promptViewportMidY: promptRect ? (promptRect.top + promptRect.height / 2 - scRect.top) : null,
+    trunkViewportMidY: trunkRect
+      ? (trunkRect.top + trunkRect.height / 2 - scRect.top)
+      : sc.clientHeight / 2
+  };
+}
+
+function restoreViewportAnchor(sc, trunkRow, anchor, opts = {}) {
+  if (!sc || !trunkRow) return;
+
+  const scRect = sc.getBoundingClientRect();
+  const promptEl = trunkRow.querySelector('.tok.prompt');
+
+  if (promptEl && anchor && anchor.promptViewportLeft != null) {
+    const promptRect = promptEl.getBoundingClientRect();
+    sc.scrollLeft += (promptRect.left - scRect.left) - anchor.promptViewportLeft;
+  }
+
+  if (!opts.centerTrunk && promptEl && anchor && Number.isFinite(anchor.promptViewportMidY)) {
+    const promptRect = promptEl.getBoundingClientRect();
+    sc.scrollTop += (promptRect.top + promptRect.height / 2 - scRect.top) - anchor.promptViewportMidY;
+    return;
+  }
+
+  const desiredMidY = opts.centerTrunk
+    ? sc.clientHeight / 2
+    : (anchor && Number.isFinite(anchor.trunkViewportMidY) ? anchor.trunkViewportMidY : sc.clientHeight / 2);
+  const trunkRect = trunkRow.getBoundingClientRect();
+  const trunkMidY = trunkRect.top + trunkRect.height / 2 - scRect.top;
+  sc.scrollTop += trunkMidY - desiredMidY;
+}
+
+function renderTree() {
+  const sc = document.getElementById('loom-scroll');
+  const viewportAnchor = captureViewportAnchor(sc);
+  loomEl.innerHTML = '';
+  if (!treeRoot) return;
+
+  const trunk = pathToRoot(activeNode);
+  const nodeToEl = new Map();
+  const { aboveSegs, belowSegs } = getBranchSegments(trunk);
+  const branchData = [];
+
+  // Render above-branches in collection order (highest-prob closest to top)
+  for (const seg of aboveSegs) {
+    const row = renderRow(seg.nodes, nodeToEl, false);
+    loomEl.appendChild(row);
+    branchData.push({ seg, rowDiv: row });
+  }
+
+  // Render trunk
+  const trunkRow = renderRow(trunk, nodeToEl, true);
+  loomEl.appendChild(trunkRow);
+
+  // Render below-branches
+  for (const seg of belowSegs) {
+    const row = renderRow(seg.nodes, nodeToEl, false);
+    loomEl.appendChild(row);
+    branchData.push({ seg, rowDiv: row });
+  }
+
+  // Reusable: reposition branches & redraw bars
+  const tickW = 6;
+
+  function repositionBranches() {
+    for (const { rowDiv } of branchData) rowDiv.style.marginLeft = '0px';
+    loomEl.offsetHeight;
+
+    // Horizontal positioning: align each branch to its fork parent
+    for (let pass = 0; pass < 4; pass++) {
+      for (const { seg, rowDiv } of branchData) {
+        const parentEl = nodeToEl.get(seg.forkParent);
+        if (!parentEl) continue;
+        const pos = posInLoom(parentEl);
+        const right = pos.x + parentEl.offsetWidth;
+        rowDiv.style.marginLeft = Math.max(0, right) + 'px';
+      }
+      loomEl.offsetHeight;
+    }
+
+    loomEl.querySelectorAll('.sibling-bar').forEach(b => b.remove());
+
+    const groups = new Map();
+    for (const bd of branchData) {
+      const key = bd.seg.forkParent;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(bd);
+    }
+
+    for (const [forkParent, siblings] of groups) {
+      const parentEl = nodeToEl.get(forkParent);
+      if (!parentEl) continue;
+      const parentPos = posInLoom(parentEl);
+      const barX = parentPos.x + parentEl.offsetWidth + 1;
+      const parentMid = parentPos.y + parentEl.offsetHeight / 2;
+
+      // Sibling row midpoints (rowDiv is direct child of loomEl, so offsetTop is fine)
+      let minMid = parentMid, maxMid = parentMid;
+      for (const { rowDiv } of siblings) {
+        const mid = rowDiv.offsetTop + rowDiv.offsetHeight / 2;
+        if (mid < minMid) minMid = mid;
+        if (mid > maxMid) maxMid = mid;
+      }
+
+      const bar = document.createElement('div');
+      bar.className = 'sibling-bar';
+      bar.style.left = barX + 'px';
+      bar.style.top = minMid + 'px';
+      bar.style.height = (maxMid - minMid) + 'px';
+      loomEl.appendChild(bar);
+
+      // Trunk tick
+      const trunkTick = document.createElement('div');
+      trunkTick.className = 'sibling-bar';
+      trunkTick.style.left = barX + 'px';
+      trunkTick.style.top = parentMid + 'px';
+      trunkTick.style.width = tickW + 'px';
+      trunkTick.style.height = '1.5px';
+      loomEl.appendChild(trunkTick);
+
+      // Branch ticks
+      for (const { rowDiv } of siblings) {
+        const mid = rowDiv.offsetTop + rowDiv.offsetHeight / 2;
+        const tick = document.createElement('div');
+        tick.className = 'sibling-bar';
+        tick.style.left = barX + 'px';
+        tick.style.top = mid + 'px';
+        tick.style.width = tickW + 'px';
+        tick.style.height = '1.5px';
+        loomEl.appendChild(tick);
+      }
+    }
+  }
+
+  // Reposition on trunk token hover (prob text changes layout width)
+  trunkRow.addEventListener('mouseenter', (e) => {
+    const tok = e.target.closest('.tok');
+    if (tok) requestAnimationFrame(repositionBranches);
+  }, true);
+  trunkRow.addEventListener('mouseleave', (e) => {
+    const tok = e.target.closest('.tok');
+    if (tok) requestAnimationFrame(repositionBranches);
+  }, true);
+
+  // Synchronously reposition and restore the camera before browser paints.
+  repositionBranches();
+  restoreViewportAnchor(sc, trunkRow, viewportAnchor, { centerTrunk: !viewportAnchor });
+}
+
+function branchAt(parentNode, alt, alts) {
+  bumpGenerationEpoch();
+  const newNode = makeNode(alt.id, alt.prob, alts, parentNode, false, alt.sampleProb ?? null);
+  parentNode.branches.push(newNode);
+  activeNode = newNode;
+  invalidateDecodeCache();
+  renderTree();
+  stepBtn.disabled = false;
+  updateBackBtn();
+  statusEl.textContent = `branched \u2192 "${pieceDisplay(alt.id).trim()}" \u00b7 ${pathToRoot(activeNode).length} tokens`;
+  syncUrlState();
+}
+
+let generating = false;
+let autoRunning = false;
+let advancingUntilSurprise = false;
+let generationEpoch = 0;
+
+const upBtn = document.getElementById('up-btn');
+const downBtn = document.getElementById('down-btn');
+const eraseBtn = document.getElementById('erase-btn');
+const autoBtn = document.getElementById('auto-btn');
+const controlButtons = [goBtn, eraseBtn, autoBtn, shareBtn, stepBtn, upBtn, downBtn, backBtn];
+const pulseTimers = new WeakMap();
+let shareFlashTimer = null;
+
+function setAutoButtonIcon(on) {
+  autoBtn.innerHTML = `<span class="icon" aria-hidden="true">${on ? '❚❚' : '▶'}</span>`;
+}
+
+function setShareButtonIcon(copied = false) {
+  shareBtn.innerHTML = `<span class="icon" aria-hidden="true">${copied ? '✓' : '⎘'}</span>`;
+}
+
+setAutoButtonIcon(false);
+setShareButtonIcon(false);
+
+for (const btn of controlButtons) {
+  btn.type = 'button';
+  btn.tabIndex = -1;
+  btn.addEventListener('pointerdown', (e) => e.preventDefault());
+}
+
+function pulseButton(btn, ms = 120) {
+  if (!btn) return;
+  btn.classList.add('pressed');
+  const old = pulseTimers.get(btn);
+  if (old) clearTimeout(old);
+  const timer = setTimeout(() => {
+    if (btn !== autoBtn || !autoRunning) btn.classList.remove('pressed');
+  }, ms);
+  pulseTimers.set(btn, timer);
+}
+
+function setAutoButtonState(on) {
+  autoBtn.classList.toggle('active', !!on);
+  autoBtn.classList.toggle('pressed', !!on);
+  setAutoButtonIcon(!!on);
+}
+
+function clearStepHeldState() {
+  stepBtn.classList.remove('active');
+  advancingUntilSurprise = false;
+}
+
+function bumpGenerationEpoch() {
+  generationEpoch += 1;
+  clearStepHeldState();
+  return generationEpoch;
+}
+
+function stopAuto() {
+  autoRunning = false;
+  setAutoButtonState(false);
+}
+
+async function waitWithEpoch(ms, epoch) {
+  let remaining = ms;
+  while (remaining > 0) {
+    if (epoch !== generationEpoch || !autoRunning) return false;
+    const slice = Math.min(remaining, 50);
+    await new Promise(r => setTimeout(r, slice));
+    remaining -= slice;
+  }
+  return epoch === generationEpoch && autoRunning;
+}
+
+function activateExistingNode(node, statusText = null) {
+  if (!node) return;
+  stopAuto();
+  bumpGenerationEpoch();
+  activeNode = node;
+  invalidateDecodeCache();
+  renderTree();
+  stepBtn.disabled = false;
+  updateBackBtn();
+  statusEl.textContent = statusText || `switched \u00b7 ${pathToRoot(activeNode).length} tokens`;
+  syncUrlState();
+}
+
+async function generateNext({ preferPeriod = false } = {}) {
+  if (!W['tok_emb.weight'] || generating || !activeNode) return null;
+  const epoch = generationEpoch;
+  generating = true;
+  stepBtn.disabled = true;
+  statusEl.textContent = 'thinking...';
+  await new Promise(r => setTimeout(r, 10));
+
+  let chosenProb = null;
+  try {
+    if (epoch !== generationEpoch || !activeNode) return null;
+    const path = pathToRoot(activeNode);
+    const ids = path.map(n => n.id);
+    const cache = ensureDecodeCacheForIds(ids);
+    const logits = cache.lastLogits;
+    let { chosen, candidates } = sampleTopK(logits);
+    if (preferPeriod) {
+      const periodCandidate = candidates.find(c => pieceDisplay(c.id).includes('.') && c.prob > 0.1);
+      if (periodCandidate) chosen = periodCandidate;
+    }
+    chosenProb = chosen.prob;
+
+    if (epoch !== generationEpoch || !activeNode) return null;
+
+    const existing = activeNode.branches.find(k => k.id === chosen.id);
+    if (existing) {
+      existing.alts = candidates;
+      existing.sampleProb = chosen.sampleProb ?? existing.sampleProb ?? null;
+      activeNode = existing;
+    } else {
+      const newNode = makeNode(chosen.id, chosen.prob, candidates, activeNode, false, chosen.sampleProb ?? null);
+      activeNode.branches.push(newNode);
+      activeNode = newNode;
+    }
+
+    appendTokenCached(cache, chosen.id);
+    renderTree();
+    statusEl.textContent = `${ids.length + 1} tokens`;
+    syncUrlState();
+    return chosenProb;
+  } catch (e) {
+    statusEl.textContent = `error: ${e.message}`;
+    console.error(e);
+    invalidateDecodeCache();
+    return null;
+  } finally {
+    generating = false;
+    stepBtn.disabled = false;
+    updateBackBtn();
+  }
+}
+
+async function advanceUntilSurprise() {
+  if (advancingUntilSurprise || !activeNode || stepBtn.disabled) return;
+  stopAuto();
+  const epoch = bumpGenerationEpoch();
+  advancingUntilSurprise = true;
+  stepBtn.classList.add('active');
+  try {
+    while (epoch === generationEpoch && activeNode) {
+      const prob = await generateNext();
+      if (prob === null) break;
+      if (prob < 0.095) {
+        statusEl.textContent += ' · paused (single-digit)';
+        break;
+      }
+    }
+  } finally {
+    if (epoch === generationEpoch) clearStepHeldState();
+  }
+}
+
+function autoStepDelay() {
+  const genLen = activeNode ? pathToRoot(activeNode).filter(n => !n.isPrompt).length : 0;
+  const t = Math.min(genLen / 20, 1);            // 0→1 over first 20 tokens
+  const ease = t * t * (3 - 2 * t);              // smoothstep
+  return Math.round(AUTO_STEP_DELAY_BASE * (1 - ease));
+}
+
+async function autoRunUntilPeriod(epoch) {
+  while (autoRunning && epoch === generationEpoch && activeNode) {
+    const prob = await generateNext({ preferPeriod: true });
+    if (prob === null) return;
+    const piece = pieceDisplay(activeNode.id);
+    const hitPeriod = piece.includes('.');
+    const delay = hitPeriod ? AUTO_SENTENCE_PAUSE_MS : autoStepDelay();
+    const keepGoing = delay > 0 ? await waitWithEpoch(delay, epoch) : (epoch === generationEpoch && autoRunning);
+    if (!keepGoing) return;
+    if (hitPeriod) return;
+  }
+}
+
+async function autoSentences() {
+  if (autoRunning) {
+    stopAuto();
+    bumpGenerationEpoch();
+    return;
+  }
+  const epoch = bumpGenerationEpoch();
+  autoRunning = true;
+  setAutoButtonState(true);
+  try {
+    while (autoRunning && epoch === generationEpoch) {
+      await autoRunUntilPeriod(epoch);
+      if (!autoRunning || epoch !== generationEpoch) break;
+      while (activeNode && activeNode.parent && !activeNode.isPrompt) {
+        activeNode = activeNode.parent;
+      }
+      invalidateDecodeCache();
+      renderTree();
+      stepBtn.disabled = false;
+      updateBackBtn();
+    }
+  } finally {
+    if (epoch === generationEpoch) stopAuto();
+  }
+}
+
+async function restoreGeneratedPath(ids) {
+  if (!activeNode || !ids || !ids.length) return;
+  statusEl.textContent = 'restoring path...';
+  for (const tokId of ids) {
+    const path = pathToRoot(activeNode);
+    const cache = ensureDecodeCacheForIds(path.map(n => n.id));
+    const candidates = shortlistFromLogits(cache.lastLogits, tokId);
+    const chosen = candidates.find(c => c.id === tokId);
+    if (!chosen) throw new Error(`restore failed at token ${tokId}`);
+    const existing = activeNode.branches.find(k => k.id === chosen.id);
+    if (existing) {
+      existing.alts = candidates;
+      existing.sampleProb = chosen.sampleProb ?? existing.sampleProb ?? null;
+      activeNode = existing;
+    } else {
+      const newNode = makeNode(chosen.id, chosen.prob, candidates, activeNode, false, chosen.sampleProb ?? null);
+      activeNode.branches.push(newNode);
+      activeNode = newNode;
+    }
+    appendTokenCached(cache, chosen.id);
+  }
+  renderTree();
+  stepBtn.disabled = false;
+  updateBackBtn();
+  statusEl.textContent = `${pathToRoot(activeNode).length} tokens`;
+}
+
+async function restartFromPrompt({ textOverride = null, skipUrlSync = false } = {}) {
+  stopAuto();
+  const epoch = bumpGenerationEpoch();
+  const text = promptEl.value;
+  if (!/\S/.test(text)) return;
+  const ids = encode(text);
+  statusEl.textContent = 'evaluating prompt...';
+  await new Promise(resolve => setTimeout(() => {
+    if (epoch !== generationEpoch) { resolve(); return; }
+    const probs = promptProbs(ids);
+    let prev = null;
+    treeRoot = null;
+    activeNode = null;
+    for (let i = 0; i < ids.length; i++) {
+      const node = makeNode(ids[i], probs[i], [{ id: ids[i], prob: probs[i], sampleProb: 1 }], prev, true, 1);
+      if (prev) prev.branches.push(node);
+      else treeRoot = node;
+      prev = node;
+    }
+    activeNode = prev;
+    decodeCache = buildDecodeCache(ids);
+    renderTree();
+    stepBtn.disabled = false;
+    updateBackBtn();
+    statusEl.textContent = `${ids.length} prompt tokens`;
+    resolve();
+  }, 10));
+}
+
+function goLeft() {
+  if (!activeNode || !activeNode.parent || activeNode.isPrompt) return;
+  stopAuto();
+  bumpGenerationEpoch();
+  activeNode = activeNode.parent;
+  invalidateDecodeCache();
+  renderTree();
+  stepBtn.disabled = false;
+  updateBackBtn();
+  statusEl.textContent = `\u2190 ${pathToRoot(activeNode).length} tokens`;
+  syncUrlState();
+}
+
+function eraseNode() {
+  if (!activeNode || !activeNode.parent || activeNode.isPrompt) return;
+  stopAuto();
+  bumpGenerationEpoch();
+  const parent = activeNode.parent;
+  parent.branches = parent.branches.filter(b => b !== activeNode);
+  activeNode = parent;
+  invalidateDecodeCache();
+  renderTree();
+  stepBtn.disabled = false;
+  updateBackBtn();
+  statusEl.textContent = `erased \u00b7 ${pathToRoot(activeNode).length} tokens`;
+  syncUrlState();
+}
+
+function updateBackBtn() {
+  const canGoBack = !!(activeNode && activeNode.parent && !activeNode.isPrompt);
+  backBtn.disabled = !canGoBack;
+  eraseBtn.disabled = !canGoBack;
+  upBtn.disabled = !activeNode;
+  downBtn.disabled = !activeNode;
+}
+
+function runStepOnce() {
+  if (stepBtn.disabled || !activeNode) return;
+  stopAuto();
+  bumpGenerationEpoch();
+  pulseButton(stepBtn);
+  generateNext();
+}
+
+function runGoLeft() {
+  if (backBtn.disabled) return;
+  pulseButton(backBtn);
+  goLeft();
+}
+
+function runGoUp() {
+  if (!activeNode) return;
+  pulseButton(upBtn);
+  stopAuto();
+  bumpGenerationEpoch();
+  clickAdjacentAlt(-1);
+}
+
+function runGoDown() {
+  if (!activeNode) return;
+  pulseButton(downBtn);
+  stopAuto();
+  bumpGenerationEpoch();
+  clickAdjacentAlt(1);
+}
+
+function runErase() {
+  if (eraseBtn.disabled) return;
+  pulseButton(eraseBtn);
+  eraseNode();
+}
+
+function runRestart() {
+  if (goBtn.disabled) return;
+  pulseButton(goBtn);
+  restartFromPrompt();
+}
+
+function toggleAuto() {
+  pulseButton(autoBtn);
+  autoSentences();
+}
+
+goBtn.addEventListener('click', () => { runRestart(); });
+stepBtn.addEventListener('click', () => { runStepOnce(); });
+autoBtn.addEventListener('click', () => { toggleAuto(); });
+upBtn.addEventListener('click', () => { runGoUp(); });
+downBtn.addEventListener('click', () => { runGoDown(); });
+eraseBtn.addEventListener('click', () => { runErase(); });
+backBtn.addEventListener('click', () => { runGoLeft(); });
+shareBtn.addEventListener('click', () => { copyShareLink(); });
+
+document.addEventListener('keydown', (e) => {
+  const tag = e.target && e.target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
+  if ((e.code === 'ArrowRight' || e.key === 'd') && !stepBtn.disabled && activeNode) {
+    e.preventDefault();
+    runStepOnce();
+    return;
+  }
+  if (e.code === 'Enter' && activeNode) {
+    e.preventDefault();
+    advanceUntilSurprise();
+    return;
+  }
+  if (e.code === 'Space' && activeNode) {
+    e.preventDefault();
+    toggleAuto();
+    return;
+  }
+  if ((e.code === 'ArrowLeft' || e.key === 'a') && !backBtn.disabled) {
+    e.preventDefault();
+    runGoLeft();
+    return;
+  }
+  if (e.code === 'Backspace' && !backBtn.disabled) {
+    e.preventDefault();
+    runErase();
+    return;
+  }
+  if ((e.code === 'ArrowUp' || e.key === 'w') && activeNode) {
+    e.preventDefault();
+    runGoUp();
+    return;
+  }
+  if ((e.code === 'ArrowDown' || e.key === 's') && activeNode) {
+    e.preventDefault();
+    runGoDown();
+    return;
+  }
+}, true);
+
+function clickAdjacentAlt(direction) {
+  const tokEl = loomEl.querySelector('.tok.last');
+  if (!tokEl) return;
+  const col = tokEl.closest('.tok-col') || tokEl.parentElement;
+  const aboveDiv = col.querySelector('.leaves-above');
+  const belowDiv = col.querySelector('.leaves-below');
+  const target = direction < 0
+    ? (aboveDiv && aboveDiv.lastElementChild)
+    : (belowDiv && belowDiv.firstElementChild);
+  if (target) target.click();
+}
+
+// =============================================================
+// ZOOM (pinch + ctrl-wheel)
+// =============================================================
+let zoomLevel = 0.80;
+const ZOOM_MIN = 0.15, ZOOM_MAX = 2;
+const loomScroll = document.getElementById('loom-scroll');
+loomEl.style.transform = `scale(${zoomLevel})`;
+
+function zoomAt(newZoom, clientX, clientY) {
+  const oldZoom = zoomLevel;
+  zoomLevel = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, newZoom));
+  const ratio = zoomLevel / oldZoom;
+
+  // Adjust scroll so the point under the cursor stays fixed
+  const scrollRect = loomScroll.getBoundingClientRect();
+  const pointX = (loomScroll.scrollLeft + clientX - scrollRect.left);
+  const pointY = (loomScroll.scrollTop + clientY - scrollRect.top);
+  loomScroll.scrollLeft = pointX * ratio - (clientX - scrollRect.left);
+  loomScroll.scrollTop = pointY * ratio - (clientY - scrollRect.top);
+
+  loomEl.style.transform = `scale(${zoomLevel})`;
+}
+
+loomScroll.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  const delta = -e.deltaY * 0.005;
+  zoomAt(zoomLevel * (1 + delta), e.clientX, e.clientY);
+}, { passive: false });
+
+// Mouse drag to pan without changing the camera anchor used by rerenders.
+let isDraggingView = false;
+let dragPointerId = null;
+let dragStartX = 0;
+let dragStartY = 0;
+let dragStartScrollLeft = 0;
+let dragStartScrollTop = 0;
+
+loomScroll.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse' || e.button !== 0) return;
+  if (e.target.closest('.tok, .leaf, button')) return;
+
+  isDraggingView = true;
+  dragPointerId = e.pointerId;
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  dragStartScrollLeft = loomScroll.scrollLeft;
+  dragStartScrollTop = loomScroll.scrollTop;
+  loomScroll.classList.add('dragging');
+  loomScroll.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+
+loomScroll.addEventListener('pointermove', (e) => {
+  if (!isDraggingView || e.pointerId !== dragPointerId) return;
+  loomScroll.scrollLeft = dragStartScrollLeft - (e.clientX - dragStartX);
+  loomScroll.scrollTop = dragStartScrollTop - (e.clientY - dragStartY);
+});
+
+function stopViewportDrag(e) {
+  if (!isDraggingView) return;
+  if (e && e.pointerId != null && e.pointerId !== dragPointerId) return;
+  if (dragPointerId != null && loomScroll.hasPointerCapture && loomScroll.hasPointerCapture(dragPointerId)) {
+    loomScroll.releasePointerCapture(dragPointerId);
+  }
+  isDraggingView = false;
+  dragPointerId = null;
+  loomScroll.classList.remove('dragging');
+}
+
+loomScroll.addEventListener('pointerup', stopViewportDrag);
+loomScroll.addEventListener('pointercancel', stopViewportDrag);
+
+let resizeRAF = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizeRAF);
+  resizeRAF = requestAnimationFrame(() => {
+    const trunkRow = loomEl.querySelector('.trunk-row');
+    if (!trunkRow) return;
+    const anchor = captureViewportAnchor(loomScroll);
+    restoreViewportAnchor(loomScroll, trunkRow, anchor, { centerTrunk: true });
+  });
+});
+
+// Touch pinch
+let pinchStartDist = 0, pinchStartZoom = 1, pinchCenterX = 0, pinchCenterY = 0;
+loomScroll.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    pinchStartDist = Math.hypot(dx, dy);
+    pinchStartZoom = zoomLevel;
+    pinchCenterX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    pinchCenterY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+  }
+});
+loomScroll.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 2) {
+    e.preventDefault();
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.hypot(dx, dy);
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    zoomAt(pinchStartZoom * (dist / pinchStartDist), cx, cy);
+  }
+}, { passive: false });
+
+// =============================================================
+// LOAD
+// =============================================================
+function checkOk(resp, label) {
+  if (!resp.ok) throw new Error(`${label}: HTTP ${resp.status}`);
+  return resp;
+}
+
+async function init() {
+  try {
+    const initialState = parseStateFromUrl();
+    if (initialState.prompt) {
+      promptEl.value = initialState.prompt;
+      autoResizeTextarea(promptEl);
+    }
+    setNotesDisplay(DEFAULT_NOTES);
+
+    statusEl.textContent = 'loading vocabulary...';
+    const vResp = checkOk(await fetch(VOCAB_URL), 'vocab fetch failed');
+    vocab = await vResp.json();
+    maxPieceLen = 0;
+    for (const k of Object.keys(vocab.piece_to_id)) {
+      if (k.length > maxPieceLen) maxPieceLen = k.length;
+    }
+    statusEl.textContent = `vocab: ${vocab.id_to_piece.length} tokens`;
+
+    const mResp = checkOk(await fetch(MANIFEST_URL), 'manifest fetch failed');
+    const manifest = await mResp.json();
+    CFG = manifest.config;
+    statusEl.textContent = `loading weights (~35 MB)...`;
+
+    const wResp = checkOk(await fetch(WEIGHTS_URL), 'weights fetch failed');
+    const buf = await wResp.arrayBuffer();
+    statusEl.textContent = 'decoding weights...';
+    await new Promise(r => setTimeout(r, 10));
+
+    const allF32 = decodeF16Buffer(buf);
+    for (const [name, info] of Object.entries(manifest.tensors)) {
+      const elemOff = info.offset / 2;
+      W[name] = allF32.subarray(elemOff, elemOff + info.size);
+    }
+
+    statusEl.textContent = 'ready';
+    goBtn.disabled = false;
+    autoBtn.disabled = false;
+    shareBtn.disabled = false;
+
+    await restartFromPrompt({ skipUrlSync: true });
+    const hasHistory = initialState.tree || (initialState.path && initialState.path.length);
+    if (hasHistory) statusEl.textContent = 'loading history...';
+    if (initialState.tree) {
+      const parsed = parseTreeStr(initialState.tree);
+      if (parsed) {
+        const depth = initialState.at != null ? initialState.at : Infinity;
+        restoreFullTree(parsed, depth);
+      }
+    } else if (initialState.path && initialState.path.length) {
+      await restoreGeneratedPath(initialState.path);
+    }
+    // Clean the URL — permalink is only accessible via the copy button
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    syncUrlState();
+    // Auto-play on load (unless restoring history)
+    if (!hasHistory) autoSentences();
+  } catch (e) {
+    statusEl.textContent = `failed: ${e.message}`;
+    console.error(e);
+  }
+}
+
+init();
+</script>
+</body>
+</html>
