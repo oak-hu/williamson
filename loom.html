@@ -34,6 +34,7 @@
     letter-spacing: 0.01em;
     color: var(--text-bright);
     margin-bottom: 2px;
+    text-align: center;
   }
   #controls {
     display: flex; flex-direction: column; gap: 10px;
@@ -94,6 +95,12 @@
   #controls button .icon {
     font-family: system-ui, -apple-system, 'Segoe UI Symbol', sans-serif;
     font-size: 16px; line-height: 1;
+    overflow: visible;
+  }
+  #controls #share-btn .icon {
+    font-size: 24px;
+    position: relative;
+    top: -3px;
   }
   #controls button:hover { border-color: #2e2e48; color: var(--text); background: var(--bg-card); }
   #controls button.active,
@@ -166,7 +173,7 @@
     transition: color 0.12s, border-color 0.12s;
     border-bottom: 2px solid transparent; position: relative;
   }
-  .trunk-row .tok { padding-top: 12px; }
+  .trunk-row .tok { padding-top: 12px; min-height:50px; }
   .tok:hover { color: #f5f0e8 !important; border-bottom-color: rgba(200,180,120,0.4) !important; }
   .tok.last { border-bottom: 2px solid rgba(200,180,120,0.25); animation: pulse 1.5s ease infinite; }
   @keyframes pulse {
@@ -197,12 +204,12 @@
   /* .trunk-row .tok:hover .leaves { opacity: 1; pointer-events: auto; } */
   /* Show-alts mode: 3-row grid, leaves in flow */
   .show-alts .trunk-row {
-    grid-template-rows: minmax(300px, auto) auto minmax(300px, auto);
+    grid-template-rows: minmax(360px, auto) auto minmax(360px, auto);
     row-gap: 3px;
     margin: 10px 0;
   }
   .show-alts .trunk-row .tok-p { display: block; }
-  .tok.prompt { font-family: var(--hand); font-style: normal; font-size: 18px; line-height: 1.2; vertical-align: baseline; padding-right: 0.32em; }
+  .tok.prompt { font-family: var(--hand); font-style: normal; font-size: 18px; line-height: 1.2; top: 2px; padding-right: 0.5em; }
   .tok.generated { font-family: 'Courier Prime', 'Courier New', monospace; font-size: 20px; vertical-align: baseline; }
 
   /* Leaves */
@@ -233,13 +240,13 @@
       <button id="go-btn" disabled aria-label="Restart" title="Restart"><span class="icon" aria-hidden="true">↻</span></button>
       <button id="erase-btn" disabled aria-label="Backspace" title="Backspace"><span class="icon" aria-hidden="true">⌫</span></button>
       <button id="auto-btn" disabled aria-label="Toggle auto" title="Toggle auto"><span class="icon" aria-hidden="true">▶</span></button>
-      <button id="share-btn" disabled aria-label="Copy link" title="Copy link"><span class="icon" aria-hidden="true">⎘</span></button>
+      <button id="share-btn" disabled aria-label="Copy link" title="Copy link"><span class="icon" aria-hidden="true" >⎘</span></button>
     </div>
     <div class="btn-row">
-      <button id="step-btn" disabled aria-label="Right" title="Right"><span class="icon" aria-hidden="true">→</span></button>
+      <button id="back-btn" disabled aria-label="Left" title="Left"><span class="icon" aria-hidden="true">←</span></button>
       <button id="up-btn" disabled aria-label="Up" title="Up"><span class="icon" aria-hidden="true">↑</span></button>
       <button id="down-btn" disabled aria-label="Down" title="Down"><span class="icon" aria-hidden="true">↓</span></button>
-      <button id="back-btn" disabled aria-label="Left" title="Left"><span class="icon" aria-hidden="true">←</span></button>
+      <button id="step-btn" disabled aria-label="Right" title="Right"><span class="icon" aria-hidden="true">→</span></button>
     </div>
     <span id="status">loading model...</span>
   </div>
@@ -1468,12 +1475,15 @@ async function autoSentences() {
       await autoRunUntilPeriod(epoch);
       if (!autoRunning || epoch !== generationEpoch) break;
       while (activeNode && activeNode.parent && !activeNode.isPrompt) {
+        if (!autoRunning || epoch !== generationEpoch) break;
         activeNode = activeNode.parent;
+        invalidateDecodeCache();
+        renderTree();
+        stepBtn.disabled = false;
+        updateBackBtn();
+        const keepGoing = await waitWithEpoch(25, epoch);
+        if (!keepGoing) break;
       }
-      invalidateDecodeCache();
-      renderTree();
-      stepBtn.disabled = false;
-      updateBackBtn();
     }
   } finally {
     if (epoch === generationEpoch) stopAuto();
