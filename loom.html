@@ -204,7 +204,7 @@
   /* .trunk-row .tok:hover .leaves { opacity: 1; pointer-events: auto; } */
   /* Show-alts mode: 3-row grid, leaves in flow */
   .show-alts .trunk-row {
-    grid-template-rows: minmax(360px, auto) auto minmax(360px, auto);
+    grid-template-rows: minmax(320px, auto) auto minmax(320px, auto);
     row-gap: 3px;
     margin: 10px 0;
   }
@@ -1449,15 +1449,17 @@ function autoStepDelay() {
 }
 
 async function autoRunUntilPeriod(epoch) {
+  let steps = 0;
   while (autoRunning && epoch === generationEpoch && activeNode) {
     const prob = await generateNext({ preferPeriod: true });
     if (prob === null) return;
+    steps++;
     const piece = pieceDisplay(activeNode.id);
     const hitPeriod = piece.includes('.');
     const delay = hitPeriod ? AUTO_SENTENCE_PAUSE_MS : autoStepDelay();
     const keepGoing = delay > 0 ? await waitWithEpoch(delay, epoch) : (epoch === generationEpoch && autoRunning);
     if (!keepGoing) return;
-    if (hitPeriod) return;
+    if (hitPeriod || steps >= 64) return;
   }
 }
 
